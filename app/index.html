@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiService CRUD</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --bad: #c0392b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+  header { display: flex; gap: 1rem; align-items: baseline; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 1.1rem; margin: 0; }
+  #status { color: #2e8b57; }
+  #status.bad { color: var(--bad); }
+  main { display: grid; gap: 1.5rem; padding: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+  section { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; overflow-x: auto; }
+  h2 { font-size: .95rem; margin: 0 0 .75rem; text-transform: uppercase; letter-spacing: .05em; opacity: .7; }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+  input, select, button { font: inherit; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; }
+  input, select { flex: 1 1 7rem; min-width: 0; }
+  button { cursor: pointer; }
+  button[type=submit] { background: #2e8b57; color: #fff; border-color: #2e8b57; }
+  button.danger { padding: .1rem .4rem; font-size: .8rem; color: var(--bad); border-color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+  th { font-weight: 600; opacity: .6; }
+  td:last-child { text-align: right; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MultiService CRUD</h1>
+  <span id="status">loading…</span>
+</header>
+<main>
+  <section>
+    <h2>Users</h2>
+    <form id="user-form">
+      <input name="name" placeholder="name" required>
+      <input name="email" type="email" placeholder="email" required>
+      <button type="submit">Add</button>
+    </form>
+    <table id="users"></table>
+  </section>
+
+  <section>
+    <h2>Products</h2>
+    <form id="product-form">
+      <input name="name" placeholder="name" required>
+      <input name="price" type="number" step="0.01" min="0.01" placeholder="price" required>
+      <input name="stock" type="number" min="0" value="10" placeholder="stock">
+      <button type="submit">Add</button>
+    </form>
+    <table id="products"></table>
+  </section>
+
+  <section>
+    <h2>Orders</h2>
+    <form id="order-form">
+      <select name="user_id" required></select>
+      <select name="product_id" required></select>
+      <input name="quantity" type="number" min="1" value="1" required>
+      <button type="submit">Place</button>
+    </form>
+    <table id="orders"></table>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <form id="payment-form">
+      <select name="order_id" required></select>
+      <input name="amount" type="number" step="0.01" min="0.01" placeholder="amount" required>
+      <select name="method">
+        <option>card</option>
+        <option>upi</option>
+        <option>bank_transfer</option>
+      </select>
+      <button type="submit">Pay</button>
+    </form>
+    <table id="payments"></table>
+  </section>
+
+  <section>
+    <h2>Notifications</h2>
+    <form id="notification-form">
+      <select name="channel">
+        <option>email</option>
+        <option>sms</option>
+        <option>webhook</option>
+      </select>
+      <input name="recipient" placeholder="to" required>
+      <input name="message" placeholder="message" required>
+      <button type="submit">Queue</button>
+    </form>
+    <table id="notifications"></table>
+  </section>
+</main>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const state = { users: [], products: [], orders: [], payments: [], notifications: [] };
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function status(message, bad = false) {
+  const el = $("#status");
+  el.textContent = message;
+  el.className = bad ? "bad" : "";
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { "content-type": "application/json" }, ...options });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const detail = body.detail;
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail ?? res.statusText));
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+async function run(action, okMessage) {
+  try {
+    await action();
+    await refresh();
+    status(okMessage);
+  } catch (err) {
+    status(err.message, true);
+  }
+}
+
+const shortId = (value) => (String(value).length > 8 ? String(value).slice(0, 6) : String(value));
+
+function table(el, rows, cols) {
+  el.innerHTML =
+    "<tr>" + cols.map(([, label]) => `<th>${esc(label)}</th>`).join("") + "</tr>" +
+    rows.map((row) =>
+      "<tr>" + cols.map(([key]) => {
+        const full = row[key] ?? "";
+        const text = key === "id" || key.endsWith("_id") ? shortId(full) : full;
+        return `<td title="${esc(full)}">${esc(text)}</td>`;
+      }).join("") +
+      `<td><button class="danger" data-kind="${esc(el.id)}" data-id="${esc(row.id)}">del</button></td></tr>`
+    ).join("");
+}
+
+function fillSelect(sel, rows, label) {
+  const current = sel.value;
+  sel.innerHTML = rows.map((r) => `<option value="${esc(r.id)}">${esc(label(r))}</option>`).join("");
+  if (rows.some((r) => r.id === current)) sel.value = current;
+}
+
+async function refresh() {
+  const names = Object.keys(state);
+  const lists = await Promise.all(names.map((name) => api(`/${name}`)));
+  names.forEach((name, i) => { state[name] = lists[i]; });
+
+  table($("#users"), state.users, [["id", "id"], ["name", "name"], ["email", "email"], ["role", "role"]]);
+  table($("#products"), state.products, [["id", "id"], ["name", "name"], ["price", "price"], ["stock", "stock"]]);
+  table($("#orders"), state.orders, [["id", "id"], ["product_id", "product"], ["quantity", "qty"], ["total", "total"], ["status", "status"]]);
+  table($("#payments"), state.payments, [["id", "id"], ["order_id", "order"], ["amount", "amount"], ["method", "method"], ["status", "status"]]);
+  table($("#notifications"), state.notifications, [["id", "id"], ["channel", "channel"], ["recipient", "to"], ["message", "message"], ["status", "status"]]);
+
+  fillSelect($("#order-form [name=user_id]"), state.users, (u) => `${u.name} (${u.id})`);
+  fillSelect($("#order-form [name=product_id]"), state.products, (p) => `${p.name} (${p.id})`);
+  fillSelect($("#payment-form [name=order_id]"), state.orders, (o) => `${o.id} — ${o.total}`);
+}
+
+const payload = (form) => Object.fromEntries(new FormData(form).entries());
+
+$("#user-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(() => api("/users", { method: "POST", body: JSON.stringify(payload(e.target)) }), "user added");
+});
+
+$("#product-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const body = payload(e.target);
+  run(() => api("/products", {
+    method: "POST",
+    body: JSON.stringify({ ...body, price: Number(body.price), stock: Number(body.stock) }),
+  }), "product added");
+});
+
+$("#order-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const body = payload(e.target);
+  run(() => api("/orders", {
+    method: "POST",
+    body: JSON.stringify({ ...body, quantity: Number(body.quantity) }),
+  }), "order placed");
+});
+
+$("#payment-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const body = payload(e.target);
+  run(() => api("/payments", {
+    method: "POST",
+    body: JSON.stringify({ ...body, amount: Number(body.amount) }),
+  }), "payment created");
+});
+
+$("#notification-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(() => api("/notifications", { method: "POST", body: JSON.stringify(payload(e.target)) }), "notification queued");
+});
+
+$("#payment-form [name=order_id]").addEventListener("change", (e) => {
+  const order = state.orders.find((o) => o.id === e.target.value);
+  if (order) $("#payment-form [name=amount]").value = order.total;
+});
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-kind]");
+  if (!btn) return;
+  run(() => api(`/${btn.dataset.kind}/${btn.dataset.id}`, { method: "DELETE" }), "deleted");
+});
+
+refresh().then(() => status("ready")).catch((err) => status(err.message, true));
+</script>
+</body>
+</html>

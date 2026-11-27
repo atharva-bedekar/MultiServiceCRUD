@@ -1,0 +1,32 @@
+# Local smoke test of the images before pushing them anywhere.
+# Host ports match the localhost defaults in app/orders.py and app/payments.py.
+services:
+  web:
+    build: {context: ., args: {SERVICE: web}}
+    ports: ["8000:8000"]
+    environment:
+      USERS_URL: http://users:8000
+      PRODUCTS_URL: http://products:8000
+      ORDERS_URL: http://orders:8000
+      PAYMENTS_URL: http://payments:8000
+      NOTIFICATIONS_URL: http://notifications:8000
+  users:
+    build: {context: ., args: {SERVICE: users}}
+    ports: ["8001:8000"]
+  products:
+    build: {context: ., args: {SERVICE: products}}
+    ports: ["8002:8000"]
+  orders:
+    build: {context: ., args: {SERVICE: orders}}
+    ports: ["8003:8000"]
+    environment:
+      USERS_URL: http://users:8000
+      PRODUCTS_URL: http://products:8000
+  payments:
+    build: {context: ., args: {SERVICE: payments}}
+    ports: ["8004:8000"]
+    environment:
+      ORDERS_URL: http://orders:8000
+  notifications:
+    build: {context: ., args: {SERVICE: notifications}}
+    ports: ["8005:8000"]

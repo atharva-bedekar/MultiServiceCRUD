@@ -1,0 +1,11 @@
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+.venv
+.git
+.gitignore
+tests
+terraform
+helm
+*.md
+compose.yaml

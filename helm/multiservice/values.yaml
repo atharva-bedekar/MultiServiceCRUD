@@ -1,0 +1,43 @@
+# Image repository is "<registry>/<service name>", e.g. myregistry.azurecr.io/users:1.0.0
+image:
+  registry: myregistry.azurecr.io
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  host: multiservice.local
+
+# One entry per deployment: `name` is the image name, the Kubernetes object name,
+# the in-cluster DNS host (http://<name>:8000) and the ingress path (/<name>).
+# `path` overrides the ingress path; the web service takes "/" and proxies the rest.
+services:
+  - name: web
+    path: /
+    env:
+      USERS_URL: http://users:8000
+      PRODUCTS_URL: http://products:8000
+      ORDERS_URL: http://orders:8000
+      PAYMENTS_URL: http://payments:8000
+      NOTIFICATIONS_URL: http://notifications:8000
+  - name: users
+  - name: products
+  - name: orders
+    env:
+      USERS_URL: http://users:8000
+      PRODUCTS_URL: http://products:8000
+  - name: payments
+    env:
+      ORDERS_URL: http://orders:8000
+  - name: notifications
